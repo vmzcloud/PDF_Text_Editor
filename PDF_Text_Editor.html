@@ -1,0 +1,1091 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF Text Editor</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+  <style>
+    :root {
+      --bg: #1a1d23;
+      --surface: #242830;
+      --surface2: #2e333d;
+      --border: #3d4450;
+      --text: #e8eaed;
+      --muted: #9aa0a6;
+      --accent: #5b9fd4;
+      --accent-hover: #7ab3e0;
+      --danger: #e06c75;
+      --ok: #98c379;
+      --radius: 8px;
+      --font: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    header h1 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-right: 8px;
+      white-space: nowrap;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      flex: 1;
+    }
+    .toolbar-group {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      padding-right: 10px;
+      border-right: 1px solid var(--border);
+    }
+    .toolbar-group:last-child { border-right: none; }
+    button, .btn-file {
+      background: var(--surface2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 12px;
+      font-size: 0.85rem;
+      cursor: pointer;
+      font-family: inherit;
+      transition: background 0.15s, border-color 0.15s;
+      white-space: nowrap;
+    }
+    button:hover:not(:disabled), .btn-file:hover {
+      background: #3a404c;
+      border-color: #555c6a;
+    }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #0d1117;
+      font-weight: 600;
+    }
+    button.primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+    .btn-file { display: inline-flex; align-items: center; }
+    input[type="file"] { display: none; }
+    label.field {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    input[type="number"], select {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-size: 0.85rem;
+      font-family: inherit;
+    }
+    input[type="number"] { width: 64px; }
+    select#fontFamily {
+      min-width: 140px;
+      max-width: 200px;
+    }
+    input[type="color"] {
+      width: 32px;
+      height: 28px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      cursor: pointer;
+      padding: 2px;
+    }
+    .status {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-left: auto;
+      max-width: 300px;
+      text-align: right;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .status.error { color: var(--danger); }
+    .status.ok { color: var(--ok); }
+    main {
+      flex: 1;
+      overflow: auto;
+      padding: 24px 16px 48px;
+    }
+    #pages {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 28px;
+    }
+    .empty {
+      margin-top: 12vh;
+      text-align: center;
+      color: var(--muted);
+      max-width: 440px;
+    }
+    .empty h2 {
+      font-size: 1.25rem;
+      color: var(--text);
+      margin-bottom: 10px;
+      font-weight: 600;
+    }
+    .empty p { line-height: 1.55; font-size: 0.9rem; margin-bottom: 8px; }
+    .page-wrap {
+      background: var(--surface);
+      border-radius: var(--radius);
+      padding: 12px;
+      box-shadow: 0 4px 24px rgba(0, 0, 0, 0.45);
+    }
+    .page-label {
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-bottom: 8px;
+      text-align: center;
+    }
+    .page-stage {
+      position: relative;
+      display: inline-block;
+      line-height: 0;
+      background: #fff;
+      cursor: default;
+    }
+    .page-stage.add-mode { cursor: crosshair; }
+    .page-stage canvas { display: block; }
+    .overlay-layer {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    .text-box {
+      position: absolute;
+      pointer-events: auto;
+      margin: 0;
+      padding: 0 2px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: transparent;
+      caret-color: #111;
+      font-family: Helvetica, Arial, sans-serif;
+      line-height: 1.2;
+      overflow: hidden;
+      resize: none;
+      white-space: pre;
+      outline: none;
+      box-sizing: border-box;
+      min-width: 12px;
+      min-height: 10px;
+      cursor: text;
+      z-index: 2;
+    }
+    .text-box:hover {
+      border-color: rgba(91, 159, 212, 0.55);
+      background: rgba(91, 159, 212, 0.1);
+      color: #111;
+    }
+    .text-box:focus,
+    .text-box.selected {
+      border-color: var(--accent);
+      background: rgba(255, 255, 200, 0.95);
+      color: #111;
+      z-index: 5;
+      box-shadow: 0 0 0 2px rgba(91, 159, 212, 0.35);
+    }
+    .text-box.added {
+      border-style: dashed;
+      border-color: rgba(152, 195, 121, 0.65);
+      background: rgba(152, 195, 121, 0.15);
+      color: #111;
+    }
+    .text-box.added:focus,
+    .text-box.added.selected {
+      border-style: solid;
+      border-color: var(--ok);
+      background: rgba(255, 255, 200, 0.95);
+    }
+    .text-box.dirty:not(:focus):not(.selected) {
+      border-color: rgba(224, 108, 117, 0.55);
+      background: rgba(224, 108, 117, 0.12);
+      color: #111;
+    }
+    .loading {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 200;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .loading.show { display: flex; }
+    .spinner {
+      width: 40px;
+      height: 40px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>PDF Text Editor</h1>
+    <div class="toolbar">
+      <div class="toolbar-group">
+        <label class="btn-file">
+          Open PDF
+          <input type="file" id="fileInput" accept="application/pdf,.pdf" />
+        </label>
+        <button type="button" id="btnAdd" disabled>Add text</button>
+        <button type="button" id="btnDelete" disabled title="Delete selected added text">Delete</button>
+      </div>
+      <div class="toolbar-group">
+        <label class="field">Font
+          <select id="fontFamily"></select>
+        </label>
+        <label class="btn-file" title="Upload .ttf or .otf">
+          Upload font
+          <input type="file" id="fontInput" accept=".ttf,.otf,font/ttf,font/otf" />
+        </label>
+        <label class="field">Size
+          <input type="number" id="fontSize" min="6" max="96" value="14" step="1" />
+        </label>
+        <label class="field">Color
+          <input type="color" id="fontColor" value="#000000" />
+        </label>
+      </div>
+      <div class="toolbar-group">
+        <button type="button" id="btnUndo" disabled>Undo</button>
+        <button type="button" class="primary" id="btnSave" disabled>Download PDF</button>
+      </div>
+      <span class="status" id="status">No file loaded</span>
+    </div>
+  </header>
+
+  <main>
+    <div id="pages">
+      <div class="empty" id="empty">
+        <h2>Edit text in a PDF</h2>
+        <p>Open a PDF to extract text into editable overlays. Click existing text to change it, or use <strong>Add text</strong> then click a page.</p>
+        <p>Drag added text to move (Alt+drag for existing). Pick a standard font or upload a .ttf/.otf for Unicode. Download rewrites changed text.</p>
+      </div>
+    </div>
+  </main>
+
+  <div class="loading" id="loading">
+    <div class="spinner"></div>
+    <span id="loadingText">Loading…</span>
+  </div>
+
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+    const SCALE = 1.5;
+
+    const FONT_REGISTRY = {
+      helvetica: {
+        label: "Helvetica",
+        css: "Helvetica, Arial, sans-serif",
+        standard: "Helvetica",
+      },
+      helveticaBold: {
+        label: "Helvetica Bold",
+        css: "Helvetica, Arial, sans-serif",
+        cssWeight: "700",
+        standard: "HelveticaBold",
+      },
+      helveticaOblique: {
+        label: "Helvetica Oblique",
+        css: "Helvetica, Arial, sans-serif",
+        cssStyle: "italic",
+        standard: "HelveticaOblique",
+      },
+      times: {
+        label: "Times Roman",
+        css: '"Times New Roman", Times, serif',
+        standard: "TimesRoman",
+      },
+      timesBold: {
+        label: "Times Bold",
+        css: '"Times New Roman", Times, serif',
+        cssWeight: "700",
+        standard: "TimesRomanBold",
+      },
+      timesItalic: {
+        label: "Times Italic",
+        css: '"Times New Roman", Times, serif',
+        cssStyle: "italic",
+        standard: "TimesRomanItalic",
+      },
+      courier: {
+        label: "Courier",
+        css: '"Courier New", Courier, monospace',
+        standard: "Courier",
+      },
+      courierBold: {
+        label: "Courier Bold",
+        css: '"Courier New", Courier, monospace',
+        cssWeight: "700",
+        standard: "CourierBold",
+      },
+      courierOblique: {
+        label: "Courier Oblique",
+        css: '"Courier New", Courier, monospace',
+        cssStyle: "italic",
+        standard: "CourierOblique",
+      },
+    };
+
+    const state = {
+      pdfBytes: null,
+      fileName: "",
+      pages: [],
+      selected: null,
+      addMode: false,
+      history: [],
+      activeFontId: "helvetica",
+      customFontStyleEl: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const els = {
+      fileInput: $("fileInput"),
+      fontInput: $("fontInput"),
+      btnAdd: $("btnAdd"),
+      btnDelete: $("btnDelete"),
+      btnUndo: $("btnUndo"),
+      btnSave: $("btnSave"),
+      fontFamily: $("fontFamily"),
+      fontSize: $("fontSize"),
+      fontColor: $("fontColor"),
+      status: $("status"),
+      pages: $("pages"),
+      empty: $("empty"),
+      loading: $("loading"),
+      loadingText: $("loadingText"),
+    };
+
+    function rebuildFontSelect() {
+      const sel = els.fontFamily;
+      const current = sel.value || state.activeFontId || "helvetica";
+      sel.innerHTML = "";
+      Object.keys(FONT_REGISTRY).forEach((id) => {
+        const opt = document.createElement("option");
+        opt.value = id;
+        opt.textContent = FONT_REGISTRY[id].label;
+        sel.appendChild(opt);
+      });
+      if (FONT_REGISTRY[current]) sel.value = current;
+      else sel.value = "helvetica";
+    }
+
+    function getFontDef(fontId) {
+      return FONT_REGISTRY[fontId] || FONT_REGISTRY.helvetica;
+    }
+
+    function applyFontToEl(el, fontId) {
+      const def = getFontDef(fontId);
+      el.style.fontFamily = def.css;
+      el.style.fontWeight = def.cssWeight || "normal";
+      el.style.fontStyle = def.cssStyle || "normal";
+    }
+
+    function ensureCustomFontStyleEl() {
+      if (!state.customFontStyleEl) {
+        state.customFontStyleEl = document.createElement("style");
+        state.customFontStyleEl.id = "custom-font-faces";
+        document.head.appendChild(state.customFontStyleEl);
+      }
+      return state.customFontStyleEl;
+    }
+
+    function refreshCustomFontFaces() {
+      const rules = [];
+      Object.keys(FONT_REGISTRY).forEach((id) => {
+        const def = FONT_REGISTRY[id];
+        if (def.custom && def.objectUrl) {
+          rules.push(
+            '@font-face{font-family:"' +
+              def.cssFamily +
+              '";src:url("' +
+              def.objectUrl +
+              '");font-weight:normal;font-style:normal;}'
+          );
+        }
+      });
+      ensureCustomFontStyleEl().textContent = rules.join("\n");
+    }
+
+    rebuildFontSelect();
+
+    function setStatus(msg, type = "") {
+      els.status.textContent = msg;
+      els.status.className = "status" + (type ? " " + type : "");
+    }
+
+    function setLoading(show, text = "Loading…") {
+      els.loadingText.textContent = text;
+      els.loading.classList.toggle("show", show);
+    }
+
+    function updateButtons() {
+      const on = !!state.pdfBytes;
+      els.btnAdd.disabled = !on;
+      els.btnSave.disabled = !on;
+      els.btnUndo.disabled = !on || state.history.length === 0;
+      els.btnDelete.disabled = !(state.selected && state.selected.kind === "added");
+    }
+
+    function pushHistory(entry) {
+      state.history.push(entry);
+      if (state.history.length > 50) state.history.shift();
+      updateButtons();
+    }
+
+    function hexToRgb01(hex) {
+      const h = (hex || "#000000").replace("#", "");
+      return {
+        r: parseInt(h.slice(0, 2), 16) / 255,
+        g: parseInt(h.slice(2, 4), 16) / 255,
+        b: parseInt(h.slice(4, 6), 16) / 255,
+      };
+    }
+
+    function applyBoxStyle(el, meta) {
+      el.style.left = meta.x + "px";
+      el.style.top = meta.y + "px";
+      el.style.width = Math.max(meta.w, 16) + "px";
+      el.style.height = Math.max(meta.h, 12) + "px";
+      el.style.fontSize = Math.max(meta.fontSize * SCALE * 0.92, 8) + "px";
+      applyFontToEl(el, meta.fontId || "helvetica");
+      if (el.classList.contains("selected") || el === document.activeElement || meta.kind === "added" || meta.str !== meta.originalStr) {
+        el.style.color = meta.color || "#000000";
+      }
+    }
+
+    function autoSize(el, meta) {
+      el.style.height = "1px";
+      const sh = Math.max(el.scrollHeight, meta.fontSize * SCALE * 1.2);
+      meta.h = sh;
+      el.style.height = sh + "px";
+      const fs = meta.fontSize * SCALE * 0.92;
+      const est = Math.max(meta.w, (el.value.length || 1) * fs * 0.52 + 8);
+      const page = state.pages[meta.pageIndex];
+      meta.w = Math.min(est, page.cssWidth - meta.x);
+      el.style.width = meta.w + "px";
+    }
+
+    function selectBox(meta) {
+      if (state.selected && state.selected.el) {
+        state.selected.el.classList.remove("selected");
+        if (state.selected.kind === "existing" && state.selected.str === state.selected.originalStr) {
+          state.selected.el.style.color = "transparent";
+        }
+      }
+      state.selected = meta;
+      if (meta.el) {
+        meta.el.classList.add("selected");
+        meta.el.style.color = meta.color || "#000000";
+      }
+      els.fontSize.value = Math.round(meta.fontSize) || 14;
+      els.fontColor.value = meta.color || "#000000";
+      const fid = meta.fontId || "helvetica";
+      if (FONT_REGISTRY[fid]) {
+        els.fontFamily.value = fid;
+        state.activeFontId = fid;
+      }
+      updateButtons();
+    }
+
+    function clearSelection() {
+      if (state.selected && state.selected.el) {
+        state.selected.el.classList.remove("selected");
+        if (state.selected.kind === "existing" && state.selected.str === state.selected.originalStr) {
+          state.selected.el.style.color = "transparent";
+        }
+      }
+      state.selected = null;
+      updateButtons();
+    }
+
+    function setAddMode(on) {
+      state.addMode = on;
+      els.btnAdd.classList.toggle("primary", on);
+      els.btnAdd.textContent = on ? "Click page…" : "Add text";
+      document.querySelectorAll(".page-stage").forEach((s) => s.classList.toggle("add-mode", on));
+      if (on) setStatus("Click on a page to place text");
+    }
+
+    function createTextBox(meta, overlay) {
+      const el = document.createElement("textarea");
+      el.className = "text-box" + (meta.kind === "added" ? " added" : "");
+      el.value = meta.str;
+      el.spellcheck = false;
+      el.rows = 1;
+      applyBoxStyle(el, meta);
+
+      el.addEventListener("focus", () => selectBox(meta));
+      el.addEventListener("input", () => {
+        meta.str = el.value;
+        if (meta.kind === "existing") {
+          el.classList.toggle("dirty", itemNeedsRewrite(meta));
+        }
+        autoSize(el, meta);
+      });
+      el.addEventListener("blur", () => {
+        if (meta.kind === "existing") {
+          const dirty = itemNeedsRewrite(meta);
+          el.classList.toggle("dirty", dirty);
+          if (!dirty && !el.classList.contains("selected")) {
+            el.style.color = "transparent";
+          }
+        }
+      });
+
+      let dragging = false;
+      let dragStart = null;
+
+      el.addEventListener("mousedown", (ev) => {
+        selectBox(meta);
+        const canDrag = meta.kind === "added" || ev.altKey;
+        if (!canDrag || ev.button !== 0) return;
+        dragging = true;
+        dragStart = { mx: ev.clientX, my: ev.clientY, x: meta.x, y: meta.y };
+        ev.preventDefault();
+      });
+
+      const onMove = (ev) => {
+        if (!dragging || !dragStart) return;
+        const page = state.pages[meta.pageIndex];
+        meta.x = Math.min(Math.max(0, dragStart.x + ev.clientX - dragStart.mx), page.cssWidth - 8);
+        meta.y = Math.min(Math.max(0, dragStart.y + ev.clientY - dragStart.my), page.cssHeight - 8);
+        applyBoxStyle(el, meta);
+      };
+
+      const onUp = () => {
+        if (dragging && dragStart && (meta.x !== dragStart.x || meta.y !== dragStart.y)) {
+          pushHistory({
+            type: "move",
+            meta,
+            from: { x: dragStart.x, y: dragStart.y },
+            to: { x: meta.x, y: meta.y },
+          });
+        }
+        dragging = false;
+        dragStart = null;
+      };
+
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+
+      overlay.appendChild(el);
+      meta.el = el;
+      return el;
+    }
+
+    function addTextAt(pageIndex, x, y) {
+      const pageData = state.pages[pageIndex];
+      if (!pageData) return;
+
+      const size = parseFloat(els.fontSize.value) || 14;
+      const color = els.fontColor.value || "#000000";
+      const fontId = els.fontFamily.value || state.activeFontId || "helvetica";
+      state.activeFontId = fontId;
+      const meta = {
+        kind: "added",
+        pageIndex,
+        originalStr: "",
+        str: "New text",
+        x,
+        y,
+        w: size * SCALE * 5,
+        h: size * SCALE * 1.35,
+        fontSize: size,
+        color,
+        fontId,
+      };
+
+      createTextBox(meta, pageData.overlay);
+      pageData.added.push(meta);
+      selectBox(meta);
+      meta.el.focus();
+      meta.el.select();
+      pushHistory({ type: "add", meta });
+      setAddMode(false);
+      setStatus("Text added — edit, then Download PDF", "ok");
+    }
+
+    async function renderPage(pdf, pageIndex) {
+      const page = await pdf.getPage(pageIndex + 1);
+      const viewport = page.getViewport({ scale: SCALE });
+      const cssWidth = viewport.width;
+      const cssHeight = viewport.height;
+
+      const wrap = document.createElement("div");
+      wrap.className = "page-wrap";
+
+      const label = document.createElement("div");
+      label.className = "page-label";
+      label.textContent = "Page " + (pageIndex + 1);
+      wrap.appendChild(label);
+
+      const stage = document.createElement("div");
+      stage.className = "page-stage";
+      stage.style.width = cssWidth + "px";
+      stage.style.height = cssHeight + "px";
+
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      canvas.style.width = cssWidth + "px";
+      canvas.style.height = cssHeight + "px";
+      stage.appendChild(canvas);
+
+      const overlay = document.createElement("div");
+      overlay.className = "overlay-layer";
+      stage.appendChild(overlay);
+      wrap.appendChild(stage);
+      els.pages.appendChild(wrap);
+
+      const ctx = canvas.getContext("2d");
+      await page.render({ canvasContext: ctx, viewport }).promise;
+
+      const textContent = await page.getTextContent();
+      const items = [];
+
+      for (const item of textContent.items) {
+        if (!item.str || !item.str.trim()) continue;
+
+        const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
+        const fontHeight = Math.hypot(tx[2], tx[3]);
+        const angle = Math.atan2(tx[1], tx[0]);
+        // Skip heavily rotated text for overlay simplicity
+        if (Math.abs(angle) > 0.2) continue;
+
+        const boxX = tx[4];
+        const boxY = tx[5] - fontHeight * 0.85;
+        const boxW = Math.max((item.width || 0) * SCALE, fontHeight * 0.5);
+        const boxH = Math.max(fontHeight * 1.15, 10);
+        const fontSizePdf = fontHeight / SCALE;
+
+        const meta = {
+          kind: "existing",
+          pageIndex,
+          originalStr: item.str,
+          str: item.str,
+          x: boxX,
+          y: boxY,
+          w: boxW,
+          h: boxH,
+          fontSize: fontSizePdf,
+          color: "#000000",
+          fontId: "helvetica",
+        };
+
+        createTextBox(meta, overlay);
+        items.push(meta);
+      }
+
+      const pageData = {
+        pageIndex,
+        cssWidth,
+        cssHeight,
+        pdfWidth: viewport.width / SCALE,
+        pdfHeight: viewport.height / SCALE,
+        items,
+        added: [],
+        stage,
+        overlay,
+      };
+      state.pages[pageIndex] = pageData;
+
+      stage.addEventListener("click", (ev) => {
+        if (!state.addMode) return;
+        if (ev.target.closest(".text-box")) return;
+        const rect = stage.getBoundingClientRect();
+        const scaleX = cssWidth / rect.width;
+        const scaleY = cssHeight / rect.height;
+        const x = (ev.clientX - rect.left) * scaleX;
+        const y = (ev.clientY - rect.top) * scaleY;
+        addTextAt(pageIndex, x, y);
+      });
+    }
+
+    async function loadPdf(file) {
+      setLoading(true, "Opening PDF…");
+      try {
+        const buf = await file.arrayBuffer();
+        state.pdfBytes = new Uint8Array(buf);
+        state.fileName = file.name;
+        state.selected = null;
+        state.history = [];
+        setAddMode(false);
+
+        const pdf = await pdfjsLib.getDocument({ data: state.pdfBytes.slice(0) }).promise;
+        state.pages = [];
+        els.pages.innerHTML = "";
+
+        for (let i = 0; i < pdf.numPages; i++) {
+          setLoading(true, "Rendering page " + (i + 1) + " / " + pdf.numPages + "…");
+          await renderPage(pdf, i);
+        }
+
+        updateButtons();
+        setStatus(
+          file.name + " · " + pdf.numPages + " page" + (pdf.numPages > 1 ? "s" : ""),
+          "ok"
+        );
+      } catch (err) {
+        console.error(err);
+        setStatus("Failed to load PDF", "error");
+        state.pdfBytes = null;
+        updateButtons();
+        els.pages.innerHTML = "";
+        els.pages.appendChild(els.empty);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    els.fileInput.addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      await loadPdf(file);
+      els.fileInput.value = "";
+    });
+
+    els.btnAdd.addEventListener("click", () => setAddMode(!state.addMode));
+
+    els.fontFamily.addEventListener("change", () => {
+      const fontId = els.fontFamily.value || "helvetica";
+      state.activeFontId = fontId;
+      const meta = state.selected;
+      if (!meta) return;
+      const prev = meta.fontId || "helvetica";
+      if (prev === fontId) return;
+      meta.fontId = fontId;
+      applyBoxStyle(meta.el, meta);
+      if (meta.kind === "existing") {
+        meta.el.classList.toggle("dirty", itemNeedsRewrite(meta));
+      }
+      pushHistory({ type: "style", meta, prop: "fontId", from: prev, to: fontId });
+    });
+
+    els.fontSize.addEventListener("change", () => {
+      const meta = state.selected;
+      if (!meta) return;
+      const prev = meta.fontSize;
+      meta.fontSize = parseFloat(els.fontSize.value) || 14;
+      if (meta.kind === "added") meta.h = meta.fontSize * SCALE * 1.35;
+      applyBoxStyle(meta.el, meta);
+      pushHistory({ type: "style", meta, prop: "fontSize", from: prev, to: meta.fontSize });
+    });
+
+    els.fontColor.addEventListener("input", () => {
+      const meta = state.selected;
+      if (!meta) return;
+      const prev = meta.color;
+      meta.color = els.fontColor.value;
+      meta.el.style.color = meta.color;
+      if (meta.kind === "existing") {
+        meta.el.classList.toggle("dirty", itemNeedsRewrite(meta));
+      }
+      pushHistory({ type: "style", meta, prop: "color", from: prev, to: meta.color });
+    });
+
+    els.fontInput.addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const base = file.name.replace(/\.(ttf|otf)$/i, "") || "Custom";
+        let id = "custom_" + base.replace(/[^a-zA-Z0-9_]/g, "_").slice(0, 40);
+        let n = 1;
+        while (FONT_REGISTRY[id]) {
+          id = "custom_" + base.replace(/[^a-zA-Z0-9_]/g, "_").slice(0, 36) + "_" + n;
+          n++;
+        }
+        const cssFamily = "UserFont_" + id;
+        const blob = new Blob([bytes], {
+          type: file.name.toLowerCase().endsWith(".otf") ? "font/otf" : "font/ttf",
+        });
+        const objectUrl = URL.createObjectURL(blob);
+        FONT_REGISTRY[id] = {
+          label: base + " (uploaded)",
+          css: '"' + cssFamily + '", sans-serif',
+          cssFamily,
+          custom: true,
+          bytes,
+          objectUrl,
+        };
+        refreshCustomFontFaces();
+        rebuildFontSelect();
+        els.fontFamily.value = id;
+        state.activeFontId = id;
+        if (state.selected) {
+          const prev = state.selected.fontId || "helvetica";
+          state.selected.fontId = id;
+          applyBoxStyle(state.selected.el, state.selected);
+          pushHistory({ type: "style", meta: state.selected, prop: "fontId", from: prev, to: id });
+        }
+        setStatus("Font loaded: " + base, "ok");
+      } catch (err) {
+        console.error(err);
+        setStatus("Failed to load font", "error");
+      }
+      els.fontInput.value = "";
+    });
+
+    els.btnDelete.addEventListener("click", () => {
+      const meta = state.selected;
+      if (!meta || meta.kind !== "added") return;
+      const pageData = state.pages[meta.pageIndex];
+      const idx = pageData.added.indexOf(meta);
+      if (idx >= 0) pageData.added.splice(idx, 1);
+      if (meta.el) meta.el.remove();
+      pushHistory({ type: "delete", meta, index: idx, pageIndex: meta.pageIndex });
+      clearSelection();
+      setStatus("Removed text box");
+    });
+
+    els.btnUndo.addEventListener("click", () => {
+      const entry = state.history.pop();
+      if (!entry) {
+        updateButtons();
+        return;
+      }
+      if (entry.type === "add") {
+        const pageData = state.pages[entry.meta.pageIndex];
+        const idx = pageData.added.indexOf(entry.meta);
+        if (idx >= 0) pageData.added.splice(idx, 1);
+        if (entry.meta.el) entry.meta.el.remove();
+        if (state.selected === entry.meta) clearSelection();
+      } else if (entry.type === "delete") {
+        const pageData = state.pages[entry.pageIndex];
+        pageData.added.splice(entry.index, 0, entry.meta);
+        pageData.overlay.appendChild(entry.meta.el);
+      } else if (entry.type === "move") {
+        entry.meta.x = entry.from.x;
+        entry.meta.y = entry.from.y;
+        applyBoxStyle(entry.meta.el, entry.meta);
+      } else if (entry.type === "style") {
+        entry.meta[entry.prop] = entry.from;
+        applyBoxStyle(entry.meta.el, entry.meta);
+        if (entry.prop === "color") entry.meta.el.style.color = entry.from;
+        if (entry.prop === "fontId" && state.selected === entry.meta) {
+          els.fontFamily.value = entry.from;
+          state.activeFontId = entry.from;
+        }
+      }
+      updateButtons();
+    });
+
+    async function embedFontForId(pdfDoc, StandardFonts, fontId, cache) {
+      if (cache[fontId]) return cache[fontId];
+      const def = getFontDef(fontId);
+      let embedded;
+      if (def.custom && def.bytes) {
+        embedded = await pdfDoc.embedFont(def.bytes, { subset: true });
+      } else {
+        const key = def.standard || "Helvetica";
+        embedded = await pdfDoc.embedFont(StandardFonts[key] || StandardFonts.Helvetica);
+      }
+      cache[fontId] = embedded;
+      return embedded;
+    }
+
+    function drawTextSafe(pdfPage, text, opts) {
+      try {
+        pdfPage.drawText(text, opts);
+        return { ok: true, usedFallback: false };
+      } catch (drawErr) {
+        const safe = text.replace(/[^\x00-\xFF]/g, "?").replace(/[^\x00-\x7F]/g, "?");
+        try {
+          pdfPage.drawText(safe, opts);
+          return { ok: true, usedFallback: true };
+        } catch (e2) {
+          return { ok: false, usedFallback: true };
+        }
+      }
+    }
+
+    function itemNeedsRewrite(item) {
+      if (item.kind === "added") return !!item.str;
+      return (
+        item.str !== item.originalStr ||
+        (item.fontId && item.fontId !== "helvetica") ||
+        (item.color && item.color.toLowerCase() !== "#000000")
+      );
+    }
+
+    function collectUsedFontIds() {
+      const ids = new Set();
+      for (const pageData of state.pages) {
+        if (!pageData) continue;
+        for (const item of pageData.items) {
+          if (itemNeedsRewrite(item)) ids.add(item.fontId || "helvetica");
+        }
+        for (const item of pageData.added) {
+          if (item.str) ids.add(item.fontId || "helvetica");
+        }
+      }
+      return ids;
+    }
+
+    els.btnSave.addEventListener("click", async () => {
+      if (!state.pdfBytes) return;
+      setLoading(true, "Building PDF…");
+      try {
+        const { PDFDocument, rgb, StandardFonts } = PDFLib;
+        const pdfDoc = await PDFDocument.load(state.pdfBytes.slice(0));
+        const fontCache = {};
+        const usedIds = collectUsedFontIds();
+        for (const id of usedIds) {
+          await embedFontForId(pdfDoc, StandardFonts, id, fontCache);
+        }
+        if (!fontCache.helvetica) {
+          await embedFontForId(pdfDoc, StandardFonts, "helvetica", fontCache);
+        }
+
+        const pages = pdfDoc.getPages();
+        let fallbackCount = 0;
+
+        for (let p = 0; p < state.pages.length; p++) {
+          const pageData = state.pages[p];
+          const pdfPage = pages[p];
+          if (!pdfPage || !pageData) continue;
+
+          const { width: pw, height: ph } = pdfPage.getSize();
+          const sx = pw / pageData.pdfWidth;
+          const sy = ph / pageData.pdfHeight;
+
+          for (const item of pageData.items) {
+            if (!itemNeedsRewrite(item)) continue;
+
+            const pdfX = (item.x / SCALE) * sx;
+            const boxH = (item.h / SCALE) * sy;
+            const boxW = Math.max(
+              (item.w / SCALE) * sx,
+              (item.originalStr.length || 1) * item.fontSize * 0.55 * sx
+            );
+            const pdfY = ph - (item.y / SCALE) * sy - boxH;
+            const size = Math.max(4, item.fontSize * sy);
+            const col = hexToRgb01(item.color);
+            const fontId = item.fontId || "helvetica";
+            const font = await embedFontForId(pdfDoc, StandardFonts, fontId, fontCache);
+
+            pdfPage.drawRectangle({
+              x: pdfX - 1,
+              y: pdfY - 1,
+              width: boxW + 4,
+              height: boxH + 2,
+              color: rgb(1, 1, 1),
+            });
+
+            if (item.str.trim()) {
+              const res = drawTextSafe(pdfPage, item.str, {
+                x: pdfX,
+                y: pdfY + boxH * 0.18,
+                size,
+                font,
+                color: rgb(col.r, col.g, col.b),
+              });
+              if (res.usedFallback) fallbackCount++;
+            }
+          }
+
+          for (const item of pageData.added) {
+            if (!item.str) continue;
+            const pdfX = (item.x / SCALE) * sx;
+            const boxH = (item.h / SCALE) * sy;
+            const pdfY = ph - (item.y / SCALE) * sy - boxH;
+            const size = Math.max(4, item.fontSize * sy);
+            const col = hexToRgb01(item.color);
+            const fontId = item.fontId || "helvetica";
+            const font = await embedFontForId(pdfDoc, StandardFonts, fontId, fontCache);
+            const res = drawTextSafe(pdfPage, item.str, {
+              x: pdfX,
+              y: pdfY + boxH * 0.18,
+              size,
+              font,
+              color: rgb(col.r, col.g, col.b),
+            });
+            if (res.usedFallback) fallbackCount++;
+          }
+        }
+
+        const out = await pdfDoc.save();
+        const blob = new Blob([out], { type: "application/pdf" });
+        const a = document.createElement("a");
+        const base = (state.fileName || "document.pdf").replace(/\.pdf$/i, "");
+        a.href = URL.createObjectURL(blob);
+        a.download = base + "-edited.pdf";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(a.href);
+        if (fallbackCount > 0) {
+          setStatus(
+            "Downloaded " + a.download + " (some glyphs replaced — upload a Unicode font)",
+            "error"
+          );
+        } else {
+          setStatus("Downloaded " + a.download, "ok");
+        }
+      } catch (err) {
+        console.error(err);
+        setStatus("Export failed: " + (err.message || String(err)), "error");
+      } finally {
+        setLoading(false);
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        setAddMode(false);
+        clearSelection();
+      }
+      if ((e.key === "Delete") && state.selected && state.selected.kind === "added") {
+        const tag = document.activeElement && document.activeElement.tagName;
+        if (tag === "TEXTAREA" || tag === "INPUT") return;
+        els.btnDelete.click();
+      }
+    });
+  </script>
+</body>
+</html>
